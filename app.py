@@ -210,8 +210,8 @@ def download_and_convert() -> None:
                     ui_set_status("⬇️ 正在下載...", "blue")
                     ui_progress(0.0)
 
-            # A. 初始化 YouTube
-            yt = YouTube(youtube_url, on_progress_callback=gui_on_progress)
+            # A. 初始化 YouTube (此處加入了 use_po_token=True 解決機器人阻擋問題)
+            yt = YouTube(youtube_url, on_progress_callback=gui_on_progress, use_po_token=True)
             ui_set_status(f"🔎 找到影片：{yt.title}", "blue")
 
             # B. 取得音訊串流（最高音質）
