@@ -1,14 +1,31 @@
-import customtkinter as ctk
-from pytubefix import YouTube
 import os
 import sys
+
+# ========== 0) 防止 PyInstaller --noconsole (console=False) 缺少標準串流導致 lost sys.stdin ==========
+if sys.stdin is None:
+    sys.stdin = open(os.devnull, "r", encoding="utf-8")
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 import threading
 import time
 import re
 import subprocess
-
-# 用於選資料夾
+import tkinter as tk
 from tkinter import filedialog
+import customtkinter as ctk
+from pytubefix import YouTube
+
+
+# ========== 0.5) 跨平台中文字型（避免 CustomTkinter 預設 Roboto 造成繁中缺字/變形）==========
+if sys.platform.startswith("win"):
+    UI_FONT = "Microsoft JhengHei UI"
+elif sys.platform == "darwin":
+    UI_FONT = "PingFang TC"
+else:
+    UI_FONT = "Noto Sans CJK TC"
 
 
 # ========== 1) 資源路徑（支援 PyInstaller）==========
@@ -69,11 +86,114 @@ app.title("YouTube 轉 MP3 下載器 ( yt2mp3 )")
 app.geometry("700x430")
 app.resizable(False, False)
 
-title_label = ctk.CTkLabel(app, text="帥東自製 YouTube 轉 MP3 下載器 (免安裝版)", font=("Arial", 24, "bold"))
+title_label = ctk.CTkLabel(
+    app,
+    text="帥東自製 YouTube 轉 MP3 下載器 (免安裝版)",
+    font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold")
+)
 title_label.pack(pady=(18, 10))
 
-url_entry = ctk.CTkEntry(app, width=620, placeholder_text="請貼上 YouTube 影片網址...")
+url_entry = ctk.CTkEntry(
+    app,
+    width=620,
+    placeholder_text="請貼上 YouTube 影片網址...",
+    font=ctk.CTkFont(family=UI_FONT, size=14)
+)
 url_entry.pack(pady=(6, 10))
+
+
+# ===== 輸入框滑鼠右鍵選單（貼上／複製／剪下／全選／清空）=====
+def attach_context_menu(entry: ctk.CTkEntry, strip_paste: bool = False) -> None:
+    menu = tk.Menu(app, tearoff=0, font=(UI_FONT, 10))
+
+    def _has_selection() -> bool:
+        try:
+            return bool(entry._entry.selection_present())
+        except Exception:
+            return False
+
+    def _has_clipboard() -> bool:
+        try:
+            return bool(app.clipboard_get())
+        except Exception:
+            return False
+
+    def _clear_placeholder_if_needed() -> None:
+        if getattr(entry, "_placeholder_text_active", False):
+            if hasattr(entry, "_deactivate_placeholder"):
+                entry._deactivate_placeholder()
+            elif hasattr(entry, "_entry_focus_in"):
+                entry._entry_focus_in()
+
+    def _do_paste() -> None:
+        try:
+            text = app.clipboard_get()
+        except Exception:
+            return
+        if not text:
+            return
+        if strip_paste:
+            text = text.strip()
+        inner = entry._entry
+        inner.focus_set()
+        _clear_placeholder_if_needed()
+        try:
+            inner.delete("sel.first", "sel.last")
+        except Exception:
+            pass
+        inner.insert("insert", text)
+
+    def _do_copy() -> None:
+        entry._entry.focus_set()
+        if _has_selection():
+            entry._entry.event_generate("<<Copy>>")
+
+    def _do_cut() -> None:
+        entry._entry.focus_set()
+        if _has_selection():
+            entry._entry.event_generate("<<Cut>>")
+
+    def _do_select_all() -> None:
+        inner = entry._entry
+        inner.focus_set()
+        if not getattr(entry, "_placeholder_text_active", False):
+            inner.select_range(0, "end")
+            inner.icursor("end")
+
+    def _do_clear() -> None:
+        entry.delete(0, "end")
+        entry._entry.focus_set()
+
+    menu.add_command(label="貼上", command=_do_paste)
+    menu.add_command(label="複製", command=_do_copy)
+    menu.add_command(label="剪下", command=_do_cut)
+    menu.add_separator()
+    menu.add_command(label="全選", command=_do_select_all)
+    menu.add_command(label="清空", command=_do_clear)
+
+    def _show_menu(event):
+        if str(entry.cget("state")) == "disabled":
+            return "break"
+        entry._entry.focus_set()
+        has_sel = _has_selection()
+        has_text = bool(entry.get()) and not getattr(entry, "_placeholder_text_active", False)
+        menu.entryconfigure("貼上", state="normal" if _has_clipboard() else "disabled")
+        menu.entryconfigure("複製", state="normal" if has_sel else "disabled")
+        menu.entryconfigure("剪下", state="normal" if has_sel else "disabled")
+        menu.entryconfigure("全選", state="normal" if has_text else "disabled")
+        menu.entryconfigure("清空", state="normal" if has_text else "disabled")
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    right_click = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
+    entry.bind(right_click, _show_menu)
+    entry._entry.bind(right_click, _show_menu)
+
+
+attach_context_menu(url_entry, strip_paste=True)
 
 
 # ===== 輸出資料夾選擇區 =====
@@ -82,18 +202,34 @@ output_var = ctk.StringVar(value=APPLICATION_DIR)
 output_row = ctk.CTkFrame(app, fg_color="transparent")
 output_row.pack(pady=(2, 6))
 
-output_label = ctk.CTkLabel(output_row, text="輸出資料夾：", font=("Arial", 13))
+output_label = ctk.CTkLabel(
+    output_row,
+    text="輸出資料夾：",
+    font=ctk.CTkFont(family=UI_FONT, size=14)
+)
 output_label.pack(side="left", padx=(0, 8))
 
-output_entry = ctk.CTkEntry(output_row, width=470, textvariable=output_var)
+output_entry = ctk.CTkEntry(
+    output_row,
+    width=455,
+    textvariable=output_var,
+    font=ctk.CTkFont(family=UI_FONT, size=13)
+)
 output_entry.pack(side="left")
+attach_context_menu(output_entry, strip_paste=True)
 
 def choose_output_dir():
     folder = filedialog.askdirectory(initialdir=output_var.get() or APPLICATION_DIR)
     if folder:
         output_var.set(folder)
 
-browse_button = ctk.CTkButton(output_row, text="選擇...", width=90, command=choose_output_dir)
+browse_button = ctk.CTkButton(
+    output_row,
+    text="選擇...",
+    width=96,
+    font=ctk.CTkFont(family=UI_FONT, size=13),
+    command=choose_output_dir
+)
 browse_button.pack(side="left", padx=(10, 0))
 
 
@@ -105,7 +241,7 @@ status_frame.pack_propagate(False)
 status_label = ctk.CTkLabel(
     status_frame,
     text=" ",
-    font=("Arial", 14),
+    font=ctk.CTkFont(family=UI_FONT, size=14),
     wraplength=620,
     justify="left"
 )
@@ -210,21 +346,45 @@ def download_and_convert() -> None:
                     ui_set_status("⬇️ 正在下載...", "blue")
                     ui_progress(0.0)
 
-            # A. 初始化 YouTube (此處加入了 use_po_token=True 解決機器人阻擋問題)
-            yt = YouTube(youtube_url, on_progress_callback=gui_on_progress, use_po_token=True)
-            ui_set_status(f"🔎 找到影片：{yt.title}", "blue")
+            # A. 初始化 YouTube（不啟用會觸發終端機 input() 的 use_po_token=True，
+            # 改由免互動 client 依序自動嘗試，避免 console=False 打包版出現 lost sys.stdin）
+            yt = None
+            audio_stream = None
+            last_err = None
 
-            # B. 取得音訊串流（最高音質）
-            audio_stream = (
-                yt.streams.filter(only_audio=True)
-                .order_by("abr")
-                .desc()
-                .first()
-            )
-            if not audio_stream:
+            for client in (None, "IOS", "ANDROID_VR", "WEB"):
+                try:
+                    if client is None:
+                        candidate = YouTube(youtube_url, on_progress_callback=gui_on_progress)
+                    else:
+                        candidate = YouTube(
+                            youtube_url,
+                            client=client,
+                            on_progress_callback=gui_on_progress
+                        )
+                    _ = candidate.title
+                    stream = (
+                        candidate.streams.filter(only_audio=True)
+                        .order_by("abr")
+                        .desc()
+                        .first()
+                    )
+                    if stream:
+                        yt = candidate
+                        audio_stream = stream
+                        break
+                except Exception as err:
+                    last_err = err
+                    continue
+
+            if yt is None or audio_stream is None:
+                if last_err is not None:
+                    raise last_err
                 ui_set_status("❌ 找不到音頻串流", "red")
                 ui_progress_stop(0.0)
                 return
+
+            ui_set_status(f"🔎 找到影片：{yt.title}", "blue")
 
             # C. 下載原始音訊（暫存到輸出資料夾）
             ui_set_status("⬇️ 正在下載...", "blue")
@@ -292,9 +452,12 @@ submit_button = ctk.CTkButton(
     command=download_and_convert,
     height=44,
     width=260,
-    font=("Arial", 15)
+    font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")
 )
 submit_button.pack(pady=(6, 16))
+
+# 在網址輸入框按 Enter 也可直接開始轉檔
+url_entry.bind("<Return>", lambda _e: download_and_convert() if str(submit_button.cget("state")) == "normal" else None)
 
 if __name__ == "__main__":
     app.mainloop()
