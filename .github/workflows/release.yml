@@ -55,6 +55,19 @@ jobs:
 
           .\ffmpeg.exe -version | Select-Object -First 1
 
+      - name: Stamp APP_VERSION from Git tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $content = Get-Content -LiteralPath "app.py" -Raw -Encoding utf8
+          $updated = [regex]::Replace($content, 'APP_VERSION\s*=\s*"[^"]*"', "APP_VERSION = `"$tag`"")
+          if ($updated -notmatch [regex]::Escape("APP_VERSION = `"$tag`"")) {
+            throw "Failed to stamp APP_VERSION in app.py"
+          }
+          Set-Content -LiteralPath "app.py" -Value $updated -Encoding utf8 -NoNewline
+          Write-Host "Stamped APP_VERSION = $tag"
+
       - name: Build single-file executable with PyInstaller
         shell: pwsh
         run: |

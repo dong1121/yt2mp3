@@ -12,11 +12,21 @@ if sys.stderr is None:
 import threading
 import time
 import re
+import json
 import subprocess
+import webbrowser
+import urllib.request
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from pytubefix import YouTube
+
+
+# ========== 0.2) 版本與更新檢查設定 ==========
+APP_VERSION = "v20261215.1"
+GITHUB_REPO = "dong1121/yt2mp3"
+GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 
 
 # ========== 0.5) 跨平台中文字型（避免 CustomTkinter 預設 Roboto 造成繁中缺字/變形）==========
@@ -77,13 +87,46 @@ def open_folder(path: str) -> None:
         pass
 
 
+def parse_version(tag: str) -> tuple[int, ...]:
+    """將 v20261215 / v20261215.1 / v1.2.3 轉為整數 tuple 以便正確比對大小"""
+    nums = [int(n) for n in re.findall(r"\d+", tag or "")]
+    return tuple(nums) if nums else (0,)
+
+
+def is_newer_version(latest_tag: str, current_tag: str) -> bool:
+    latest = parse_version(latest_tag)
+    current = parse_version(current_tag)
+    max_len = max(len(latest), len(current))
+    latest_padded = latest + (0,) * (max_len - len(latest))
+    current_padded = current + (0,) * (max_len - len(current))
+    return latest_padded > current_padded
+
+
+def fetch_latest_release(timeout: int = 5) -> tuple[str, str]:
+    """向 GitHub API 查詢最新 Release，回傳 (tag_name, html_url)"""
+    req = urllib.request.Request(
+        GITHUB_LATEST_RELEASE_API,
+        headers={
+            "User-Agent": f"yt2mp3/{APP_VERSION}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    tag_name = str(data.get("tag_name") or "").strip()
+    html_url = str(data.get("html_url") or GITHUB_RELEASES_URL).strip()
+    if not tag_name:
+        raise ValueError("無法取得最新版本資訊")
+    return tag_name, html_url
+
+
 # ========== 5) GUI ==========
 ctk.set_appearance_mode("System")
 ctk.set_default_color_theme("blue")
 
 app = ctk.CTk()
-app.title("YouTube 轉 MP3 下載器 ( yt2mp3 )")
-app.geometry("700x430")
+app.title(f"YouTube 轉 MP3 下載器 ( yt2mp3 {APP_VERSION} )")
+app.geometry("700x465")
 app.resizable(False, False)
 
 title_label = ctk.CTkLabel(
@@ -454,10 +497,83 @@ submit_button = ctk.CTkButton(
     width=260,
     font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")
 )
-submit_button.pack(pady=(6, 16))
+submit_button.pack(pady=(6, 12))
 
 # 在網址輸入框按 Enter 也可直接開始轉檔
 url_entry.bind("<Return>", lambda _e: download_and_convert() if str(submit_button.cget("state")) == "normal" else None)
 
+
+# ===== 底部版本與檢查更新列 =====
+footer_row = ctk.CTkFrame(app, width=620, fg_color="transparent")
+footer_row.pack(fill="x", padx=40, pady=(4, 12))
+
+version_label = ctk.CTkLabel(
+    footer_row,
+    text=f"目前版本：{APP_VERSION}",
+    font=ctk.CTkFont(family=UI_FONT, size=12),
+    text_color=("gray40", "gray70")
+)
+version_label.pack(side="left")
+
+
+def check_for_updates(manual: bool = False) -> None:
+    if manual:
+        update_button.configure(state="disabled", text="檢查中...")
+
+    def _worker():
+        try:
+            latest_tag, release_url = fetch_latest_release(timeout=6)
+            has_update = is_newer_version(latest_tag, APP_VERSION)
+
+            def _on_success():
+                if manual:
+                    update_button.configure(state="normal", text="檢查更新")
+                if has_update:
+                    version_label.configure(
+                        text=f"目前版本：{APP_VERSION}（有新版本 {latest_tag}）",
+                        text_color=("#D97706", "#FBBF24")
+                    )
+                    should_open = messagebox.askyesno(
+                        "發現新版本",
+                        f"偵測到新版本：{latest_tag}\n目前版本：{APP_VERSION}\n\n是否前往 GitHub 下載最新版本？"
+                    )
+                    if should_open:
+                        webbrowser.open(release_url)
+                elif manual:
+                    messagebox.showinfo(
+                        "檢查更新",
+                        f"目前已是最新版本（{APP_VERSION}）。"
+                    )
+
+            app.after(0, _on_success)
+        except Exception as err:
+            def _on_error():
+                if manual:
+                    update_button.configure(state="normal", text="檢查更新")
+                    messagebox.showwarning(
+                        "檢查更新失敗",
+                        f"無法連線至 GitHub 檢查更新：\n{err}"
+                    )
+
+            app.after(0, _on_error)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+update_button = ctk.CTkButton(
+    footer_row,
+    text="檢查更新",
+    width=96,
+    height=28,
+    font=ctk.CTkFont(family=UI_FONT, size=12),
+    fg_color=("gray80", "gray28"),
+    hover_color=("gray70", "gray36"),
+    text_color=("gray15", "gray90"),
+    command=lambda: check_for_updates(manual=True)
+)
+update_button.pack(side="right")
+
 if __name__ == "__main__":
+    # 啟動後 0.8 秒自動在背景檢查一次更新（離線或最新版時靜默不打擾）
+    app.after(800, lambda: check_for_updates(manual=False))
     app.mainloop()
