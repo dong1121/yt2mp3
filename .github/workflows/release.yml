@@ -90,7 +90,7 @@ jobs:
           ## YouTube 轉 MP3 下載器 (yt2mp3) $tag
 
           ### 下載說明（Windows 免安裝版）
-          - 直接下載 **`yt2mp3.exe`**（或解壓 **`yt2mp3_${tag}_win64.zip`**）即可執行，**已內建 `ffmpeg.exe`**，無須額外安裝 Python 或 FFmpeg。
+          - 直接下載 **``yt2mp3.exe``**（或解壓 **``yt2mp3_${tag}_win64.zip``**）即可執行，**已內建 ``ffmpeg.exe``**，無須額外安裝 Python 或 FFmpeg。
 
           ### 更新內容
           $changelog
