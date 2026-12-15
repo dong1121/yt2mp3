@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+
+# PyInstaller build artifacts
+build/
+dist/
+
+# Large binaries & packaged releases (exceed GitHub 100 MB limit; use GitHub Releases instead)
+ffmpeg.exe
+*.exe
+*.zip
+
+# Downloaded / temporary audio files
+*.mp3
+*.m4a
+*.webm
+*.mp4
+__temp_audio__*
+
+# Local personal scripts & IDE / OS files
+start-gemini.bat
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+customtkinter>=5.2.0
+pytubefix>=8.0.0
+moviepy>=2.0.0
+
+# Optional: for packaging as a standalone Windows .exe
+pyinstaller>=6.0.0
